@@ -35,4 +35,15 @@ assert.deepEqual(Object.keys(list),['auto','demo'])
 assert.deepEqual(Object.keys(list.demo.variants),['none','high'])
 const summary=quotaSummary({providers:[{provider:'easyclaw',plan:'Pro',windows:[{label:'daily',usedPercent:32}]}]})
 assert.deepEqual(summary,{plan:'Pro',windows:[{name:'daily',used:32}]})
+const ide=(extra,fn)=>handle('',{body:JSON.stringify({
+ tools:[{type:'function',function:{name:'demo'}}],messages:[{role:'user',content:'hello'}],...extra
+})},fn)
+assert.equal(await content(await ide({},()=> 'ok')),'ok')
+assert.equal((await ide({tool_choice:'required'},()=> 'bad')).status,400)
+assert.equal((await ide({messages:[{role:'user',content:[{type:'image_url'}]}]},()=> 'bad')).status,400)
+assert.equal(await content(await ide({messages:[
+ {role:'assistant',content:null,tool_calls:[{id:'a'}]},
+ {role:'tool',tool_call_id:'a',content:'result'},
+ {role:'user',content:[{type:'text',text:'x'.repeat(35000)}]}
+]},(_,prompt)=>prompt.includes('result')?'ok':'bad')),'ok')
 console.log('PASS')

@@ -3,7 +3,7 @@ import {homedir} from 'node:os'
 import {join} from 'node:path'
 import {execFile} from 'node:child_process'
 import {promisify} from 'node:util'
-import {randomUUID} from 'node:crypto'
+import {randomUUID,createHash,generateKeyPairSync,sign} from 'node:crypto'
 const root=join(homedir(),'.easyclaw'),file=join(root,'easyclaw.json')
 const config=()=>JSON.parse(fs.readFileSync(file,'utf8'))
 const run=promisify(execFile)
@@ -71,7 +71,63 @@ async function usage(){
   return quotaSummary(JSON.parse(stdout.slice(stdout.indexOf('{'))))
  }catch{return quotaSummary({})}
 }
+const identityFile=join(root,'magpie-device-identity.json')
+function identity(){
+ try{const id=JSON.parse(fs.readFileSync(identityFile,'utf8'));if(id.deviceId&&id.publicKey&&id.privateKeyPem)return id}catch{}
+ const kp=generateKeyPairSync('ed25519')
+ const pub=kp.publicKey.export({type:'spki',format:'der'}).subarray(12)
+ const id={deviceId:createHash('sha256').update(pub).digest('hex'),publicKey:pub.toString('base64url'),privateKeyPem:kp.privateKey.export({type:'pkcs8',format:'pem'})}
+ fs.writeFileSync(identityFile,JSON.stringify(id),{mode:0o600})
+ return id
+}
+function wsCall(method,params,signal,timeout){
+ return new Promise((resolve,reject)=>{
+  const c=config(),token=c.gateway?.auth?.mode==='token'?c.gateway.auth.token:''
+  if(!token||c.gateway?.bind!=='loopback')return reject(Error('EasyClaw gateway token unavailable'))
+  const id=identity(),clientId='gateway-client',clientMode='backend',role='operator'
+  const scopes=['operator.admin','operator.read','operator.write']
+  const ws=new WebSocket('ws://127.0.0.1:'+(c.gateway?.port||10089))
+  let done=false,connected=false,dispatched=false
+  const finish=(err,data)=>{
+   if(done)return
+   done=true;clearTimeout(timer);signal?.removeEventListener('abort',abort)
+   try{ws.close()}catch{}
+   if(err){err.wsDispatched=dispatched;reject(err)}else resolve(data)
+  }
+  const abort=()=>finish(Error('Aborted'))
+  const timer=setTimeout(()=>finish(Error('EasyClaw gateway timeout')),timeout)
+  signal?.addEventListener('abort',abort,{once:true})
+  ws.onerror=()=>finish(Error('EasyClaw gateway connection failed'))
+  ws.onclose=()=>{if(!done)finish(Error('EasyClaw gateway closed'))}
+  ws.onmessage=e=>{
+   let msg
+   try{msg=JSON.parse(e.data)}catch{return}
+   if(msg.event==='connect.challenge'){
+    const nonce=msg.payload?.nonce
+    if(!nonce)return finish(Error('EasyClaw gateway challenge missing nonce'))
+    const signedAt=Date.now()
+    const payload=['v3',id.deviceId,clientId,clientMode,role,scopes.join(','),String(signedAt),token,nonce,process.platform,''].join('|')
+    const signature=sign(null,Buffer.from(payload,'utf8'),id.privateKeyPem).toString('base64url')
+    ws.send(JSON.stringify({type:'req',id:randomUUID(),method:'connect',params:{minProtocol:3,maxProtocol:3,client:{id:clientId,displayName:'EasyClaw Local',version:'0.3.6',platform:process.platform,mode:clientMode},caps:[],role,scopes,auth:{token},device:{id:id.deviceId,publicKey:id.publicKey,signature,signedAt,nonce}}}))
+   }else if(msg.type==='res'){
+    if(!connected){
+     connected=true
+     if(!msg.ok)return finish(Error(msg.error?.message||'EasyClaw gateway connect refused'))
+     dispatched=true
+     ws.send(JSON.stringify({type:'req',id:randomUUID(),method,params}))
+    }else if(!msg.ok)finish(Error(msg.error?.message||'EasyClaw gateway request failed'))
+    else if(msg.payload?.status!=='accepted')finish(null,{stdout:JSON.stringify(msg.payload)})
+   }
+  }
+ })
+}
 async function gateway(method,params,signal,timeout=185000){
+ try{return await wsCall(method,params,signal,timeout)}catch(e){
+  if(signal?.aborted||e.wsDispatched)throw e
+  return cliGateway(method,params,signal,timeout)
+ }
+}
+async function cliGateway(method,params,signal,timeout=185000){
  const m=fs.readFileSync(join(root,'easyclaw.cmd'),'utf8').match(/"([^"]+easyclaw\.exe)"\s+"([^"]+openclaw\.mjs)"/i)
  if(!m)throw Error('EasyClaw CLI unavailable')
  const encoded=JSON.stringify(params)

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 const source=fs.readFileSync(new URL('./index.mjs',import.meta.url),'utf8')
-const {handle,cooldown}=await import('data:text/javascript;base64,'+Buffer.from(source+'\nexport {handle,cooldown}').toString('base64'))
+const {handle,cooldown}=await import('data:text/javascript;base64,'+Buffer.from(source.replace('config().models.providers.easyclaw.models',JSON.stringify([{id:'demo',thinkingLevels:['off','high'],thinkingDefault:'high'}]))+'\nexport {handle,cooldown}').toString('base64'))
 const request=(fn,stream=false)=>handle('',{body:JSON.stringify({messages:[{role:'user',content:'hello'}],stream})},fn)
 let calls=[]
 const mock=id=>{calls.push(id); if(id==='magpie-local')throw Error('quota exceeded');return 'ok'}
@@ -16,4 +16,18 @@ assert.equal((await request(()=>{count++;throw Error('429')})).status,429)
 assert.equal(count,4)
 assert.equal((await request(mock)).status,429)
 assert.equal(calls.length,3)
+
+const manual=(model,reasoning_effort,fn)=>handle('',{body:JSON.stringify({
+ model,reasoning_effort,messages:[{role:'user',content:'test'}]
+})},fn)
+const report=(_,msg,signal,c)=>c.id+':'+c.thinking
+const content=async response=>(await response.json()).choices[0].message.content
+assert.equal(await content(await manual('easyclaw-local/demo--off','high',report)),'demo:off')
+assert.equal(await content(await manual('demo','high',report)),'demo:high')
+assert.equal((await manual('demo','low',report)).status,400)
+assert.equal((await manual('unknown','high',report)).status,400)
+cooldown.clear()
+let attempts=0
+assert.equal((await manual('demo','off',()=>{attempts++;throw Error('429')})).status,429)
+assert.equal(attempts,1)
 console.log('PASS')

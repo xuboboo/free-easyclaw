@@ -108,11 +108,9 @@ function wsCall(method,params,signal,timeout,onText){
     const signedAt=Date.now()
     const payload=['v3',id.deviceId,clientId,clientMode,role,scopes.join(','),String(signedAt),token,nonce,process.platform,''].join('|')
     const signature=sign(null,Buffer.from(payload,'utf8'),id.privateKeyPem).toString('base64url')
-    ws.send(JSON.stringify({type:'req',id:randomUUID(),method:'connect',params:{minProtocol:3,maxProtocol:3,client:{id:clientId,displayName:'EasyClaw Local',version:'0.3.7',platform:process.platform,mode:clientMode},caps:[],role,scopes,auth:{token},device:{id:id.deviceId,publicKey:id.publicKey,signature,signedAt,nonce}}}))
-   }else if(msg.event==='chat'&&onText&&msg.payload?.state==='delta'){
-    const c=msg.payload.message?.content
-    const text=Array.isArray(c)?c.filter(p=>p?.type==='text'&&typeof p.text==='string').map(p=>p.text).join(''):typeof c==='string'?c:''
-    if(text)onText(text)
+    ws.send(JSON.stringify({type:'req',id:randomUUID(),method:'connect',params:{minProtocol:3,maxProtocol:3,client:{id:clientId,displayName:'EasyClaw Local',version:'0.3.8',platform:process.platform,mode:clientMode},caps:[],role,scopes,auth:{token},device:{id:id.deviceId,publicKey:id.publicKey,signature,signedAt,nonce}}}))
+   }else if(msg.event==='agent'&&onText&&typeof msg.payload?.data?.delta==='string'){
+    onText(msg.payload.data.delta)
    }else if(msg.type==='res'){
     if(!connected){
      connected=true
@@ -154,14 +152,7 @@ async function ask(agent,message,signal,choice,onText){
   idempotencyKey:randomUUID(),message,
   ...(choice?{model:'easyclaw/'+choice.id,thinking:choice.thinking||choice.defaultLevel}:{})
  }
- let seen=''
- const emit=onText?text=>{
-  if(!text||text===seen)return
-  const add=text.startsWith(seen)?text.slice(seen.length):text
-  seen=text.startsWith(seen)?text:seen+add
-  onText(add)
- }:null
- const {stdout}=await gateway('agent',params,signal,185000,emit)
+ const {stdout}=await gateway('agent',params,signal,185000,onText)
  const at=stdout.search(/\{\s*"runId"/)
  if(at<0)throw Error(stdout.trim().slice(0,2000)||'EasyClaw gateway returned no result')
  const data=JSON.parse(stdout.slice(at))

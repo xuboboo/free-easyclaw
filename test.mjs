@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 const source=fs.readFileSync(new URL('./index.mjs',import.meta.url),'utf8')
-const {handle,cooldown,refreshModels,quotaSummary}=await import('data:text/javascript;base64,'+Buffer.from(source.replace('config().models.providers.easyclaw.models',JSON.stringify([{id:'demo',thinkingLevels:['off','high'],thinkingDefault:'high',contextWindow:262144,maxTokens:32768}]))+'\nexport {handle,cooldown,refreshModels,quotaSummary}').toString('base64'))
+const {handle,cooldown,refreshModels,quotaSummary,streamReply}=await import('data:text/javascript;base64,'+Buffer.from(source.replace('config().models.providers.easyclaw.models',JSON.stringify([{id:'demo',thinkingLevels:['off','high'],thinkingDefault:'high',contextWindow:262144,maxTokens:32768}]))+'\nexport {handle,cooldown,refreshModels,quotaSummary,streamReply}').toString('base64'))
 const request=(fn,stream=false)=>handle('',{body:JSON.stringify({messages:[{role:'user',content:'hello'}],stream})},fn)
 let calls=[]
 const mock=id=>{calls.push(id); if(id==='magpie-local')throw Error('quota exceeded');return 'ok'}
@@ -56,4 +56,8 @@ assert.equal(await content(await ide({messages:[{role:'user',content:'中'.repea
 const native=await request(()=>{throw Error('HTTP 413: EasyClaw native limit')})
  assert.equal(native.status,413)
  assert.match((await native.json()).error.message,/EasyClaw native limit/)
+ const sse=await streamReply(async push=>{push('he');push('llo');return 'hello'},'demo')
+ const sseText=await sse.text()
+ assert.match(sseText,/"content":"he".*"content":"llo"/s)
+ assert.match(sseText,/\[DONE\]/)
  console.log('PASS')

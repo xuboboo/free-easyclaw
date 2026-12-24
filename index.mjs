@@ -143,7 +143,7 @@ async function handle(input,init,invoke){
 export const EasyClawPlugin=async()=>({
  config:async cfg=>{if(!fs.existsSync(file))return;cfg.provider??={};cfg.provider[provider]={name:'EasyClaw Local',npm:'@ai-sdk/openai-compatible',api:base,models:models()}},
  provider:{id:provider,models:refreshModels},
- auth:{provider,usage,methods:[{type:'api',label:'Local CLI (enter local)'}],async loader(getAuth){
+ auth:{provider,usage,icon:'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCIgd2lkdGg9IjY0IiBoZWlnaHQ9IjY0Ij4KICA8ZGVmcz4KICAgIDxsaW5lYXJHcmFkaWVudCBpZD0ic2t5IiB4Mj0iLjkiIHkyPSIxIj4KICAgICAgPHN0b3Agc3RvcC1jb2xvcj0iIzIyODVmZiIvPgogICAgICA8c3RvcCBvZmZzZXQ9IjEiIHN0b3AtY29sb3I9IiM1NjMyZGMiLz4KICAgIDwvbGluZWFyR3JhZGllbnQ+CiAgPC9kZWZzPgogIDxyZWN0IHdpZHRoPSI2NCIgaGVpZ2h0PSI2NCIgcng9IjE4IiBmaWxsPSJ1cmwoI3NreSkiLz4KICA8ZyBmaWxsPSIjZmZmIiB0cmFuc2Zvcm09InJvdGF0ZSgtMTIgMzIgMzIpIj4KICAgIDxlbGxpcHNlIGN4PSIyNC41IiBjeT0iMTciIHJ4PSI1LjUiIHJ5PSI4Ii8+CiAgICA8ZWxsaXBzZSBjeD0iMzkuNSIgY3k9IjE3IiByeD0iNS41IiByeT0iOCIvPgogICAgPGVsbGlwc2Ugcng9IjUiIHJ5PSI3IiB0cmFuc2Zvcm09InRyYW5zbGF0ZSgxMyAyOSkgcm90YXRlKC0yMykiLz4KICAgIDxlbGxpcHNlIHJ4PSI1IiByeT0iNyIgdHJhbnNmb3JtPSJ0cmFuc2xhdGUoNTEgMjkpIHJvdGF0ZSgyMykiLz4KICAgIDxwYXRoIGQ9Ik0zMiAyOEMyNSAyOCAxNSA0MCAxNSA0NkMxNSA1MiAyMCA1NSAyNiA1M1EzMiA1MCAzOCA1M0M0NCA1NSA0OSA1MiA0OSA0NkM0OSA0MCAzOSAyOCAzMiAyOFoiLz4KICA8L2c+Cjwvc3ZnPg0K',methods:[{type:'api',label:'Local CLI (enter local)'}],async loader(getAuth){
  if((await getAuth())?.type!=='api')return {}
  return {baseURL:base,fetch:(input,init)=>handle(input,init)}
  }}

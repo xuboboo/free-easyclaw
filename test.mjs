@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 const source=fs.readFileSync(new URL('./index.mjs',import.meta.url),'utf8')
-const {handle,cooldown}=await import('data:text/javascript;base64,'+Buffer.from(source.replace('config().models.providers.easyclaw.models',JSON.stringify([{id:'demo',thinkingLevels:['off','high'],thinkingDefault:'high'}]))+'\nexport {handle,cooldown}').toString('base64'))
+const {handle,cooldown,refreshModels,quotaSummary}=await import('data:text/javascript;base64,'+Buffer.from(source.replace('config().models.providers.easyclaw.models',JSON.stringify([{id:'demo',thinkingLevels:['off','high'],thinkingDefault:'high'}]))+'\nexport {handle,cooldown,refreshModels,quotaSummary}').toString('base64'))
 const request=(fn,stream=false)=>handle('',{body:JSON.stringify({messages:[{role:'user',content:'hello'}],stream})},fn)
 let calls=[]
 const mock=id=>{calls.push(id); if(id==='magpie-local')throw Error('quota exceeded');return 'ok'}
@@ -30,4 +30,9 @@ cooldown.clear()
 let attempts=0
 assert.equal((await manual('demo','off',()=>{attempts++;throw Error('429')})).status,429)
 assert.equal(attempts,1)
+const list=await refreshModels({models:{}})
+assert.deepEqual(Object.keys(list),['auto','demo'])
+assert.deepEqual(Object.keys(list.demo.variants),['none','high'])
+const summary=quotaSummary({providers:[{provider:'easyclaw',plan:'Pro',windows:[{label:'daily',usedPercent:32}]}]})
+assert.deepEqual(summary,{plan:'Pro',windows:[{name:'daily',used:32}]})
 console.log('PASS')

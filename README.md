@@ -31,15 +31,20 @@ magpie provider test easyclaw-local
 ## 卸载
 
 在 Magpie 插件页移除本地插件。在 EasyClaw 配置的 agents.list 中仅移除安装时新增的 magpie-local、magpie-glm 和 magpie-mimo。备份名为 easyclaw.json.before-magpie-加时间戳，恢复前请核对后续改动。
-## 手动选择模型和思考强度
+## 模型刷新和独立思考档位
 
-在 Magpie 的 Agent 模型菜单选择 EasyClaw Local，搜索模型 ID。插件从本机 EasyClaw 配置读取模型和可选档位。列表代表本地配置，账号权限、实际可用性和费用由 EasyClaw 决定。
+在供应商 EasyClaw Local 中点“重新获取模型”，插件重新读取本机 EasyClaw 配置。模型清单不代表账号有权使用全部模型。每个模型只列一次，另有 auto。Magpie 默认只向 Agent 展示前 24 项，可在供应商页面勾选更多。以下命令会用当前全部模型替换已选列表，也可能同步到 WorkBuddy。以后新增模型需重新勾选。
 
-| 模型 ID 示例 | 行为 |
-| --- | --- |
-| `easyclaw-local/auto` | 按上述三个模型自动切换，使用各自默认思考设置 |
-| `easyclaw-local/deepseek.deepseek-v4-flash` | 固定模型，按请求的 reasoning_effort 或 reasoning.effort 设置强度，未指定时使用模型默认值 |
-| `easyclaw-local/deepseek.deepseek-v4-flash--off` | 固定模型并关闭思考 |
-| `easyclaw-local/zai.glm-5.3-flash--high` | 固定模型并使用高强度思考 |
+```powershell
+magpie provider refresh easyclaw-local
+$ids = @('auto') + @((Get-Content "$HOME/.easyclaw/easyclaw.json" -Raw -Encoding utf8 | ConvertFrom-Json).models.providers.easyclaw.models.id)
+if ($ids.Count -gt 1) { magpie provider models easyclaw-local @ids }
+```
 
-带双连字符的明确档位优先于请求参数。手动模式遇到额度不足会返回错误，避免自动换到其他模型。不支持的档位返回 400。切回 auto 即可恢复自动轮换。
+在支持推理强度的 Agent 页选择具体模型后，单独设置思考档位。none 映射到 EasyClaw 的 off。仅支持 adaptive 的模型沿用自适应设置。也可在请求中传 reasoning_effort 或 reasoning.effort。旧版带双连字符的模型 ID 仍由插件解析，建议迁移到普通 ID。
+
+手动模式固定模型，额度不足时返回错误。auto 使用三个预设模型各自的默认思考设置。
+
+## 额度
+
+账号刷新时读取 EasyClaw 网关 usage.status。若返回 EasyClaw 的用量窗口，则显示已用百分比。否则显示套餐余额未知和三个插件 Agent 今日留存的本地会话统计，包括测试调用。输入、输出 token 并非扣费或剩余额度。可用 magpie quota refresh easyclaw-local 检查。

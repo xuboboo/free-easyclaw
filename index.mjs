@@ -25,26 +25,65 @@ function catalog(){
 function models(){
  const common={tool_call:false,limit:{context:14000,output:4096}}
  const out={auto:{...common,name:'EasyClaw Auto'}}
- try{
-  for(const [key,m] of catalog()){
-   out[key]={...common,name:m.id+' · '+(m.thinking||'默认 '+(m.defaultLevel||'')),reasoning:!m.thinking&&m.options.length>0}
-  }
- }catch{/* Allow plugin discovery before EasyClaw installation. */}
+ for(const [key,m] of catalog()){
+  if(m.thinking)continue
+  const variants=Object.fromEntries(m.options.filter(v=>v!=='adaptive').map(v=>[v==='off'?'none':v,{}]))
+  out[key]={...common,name:m.id,reasoning:m.options.length>0,variants}
+ }
  return out
+}
+async function refreshModels(current){
+ const result={}
+ for(const [id,m] of Object.entries(models())){
+  const template=current.models?.[id]??current.models?.auto
+  result[id]={...template,...m,id,
+   api:{url:base,npm:'@ai-sdk/openai-compatible',id},
+   capabilities:{...template?.capabilities,reasoning:!!m.reasoning,toolcall:false,attachment:false,input:{text:true}}}
+ }
+ return result
+}
+function quotaSummary(status){
+ const account=status.providers?.find(p=>p.provider==='easyclaw')
+ const windows=(account?.windows??[]).filter(w=>Number.isFinite(w.usedPercent)).map(w=>({
+  name:w.label||'EasyClaw',used:w.usedPercent,
+  ...(Number.isFinite(w.resetAt)?{resetsAt:new Date(w.resetAt).toISOString()}:{})
+ }))
+ if(windows.length)return {plan:account.plan||'EasyClaw',windows}
+ let count=0,input=0,output=0
+ const today=new Date().toDateString()
+ for(const id of pool){
+  try{
+   const sessions=JSON.parse(fs.readFileSync(join(root,'agents',id,'sessions','sessions.json'),'utf8'))
+   for(const s of Object.values(sessions)){
+    if(new Date(s.updatedAt).toDateString()!==today||!Number.isFinite(s.inputTokens)||!Number.isFinite(s.outputTokens))continue
+    count++;input+=s.inputTokens;output+=s.outputTokens
+   }
+  }catch{/* No recorded sessions yet. */}
+ }
+ return {plan:(account?.plan||'EasyClaw')+' · 套餐余额未知 · 今日本地 '+count+' 次 · 输入 '+input+' / 输出 '+output+' tokens',windows:[]}
+}
+async function usage(){
+ try{
+  const {stdout}=await gateway('usage.status',{},undefined,12000)
+  return quotaSummary(JSON.parse(stdout.slice(stdout.indexOf('{'))))
+ }catch{return quotaSummary({})}
+}
+async function gateway(method,params,signal,timeout=185000){
+ const m=fs.readFileSync(join(root,'easyclaw.cmd'),'utf8').match(/"([^"]+easyclaw\.exe)"\s+"([^"]+openclaw\.mjs)"/i)
+ if(!m)throw Error('EasyClaw CLI unavailable')
+ const encoded=JSON.stringify(params)
+ if(encoded.length+(encoded.match(/["\\]/g)?.length||0)>30000)throw Error('Command line too long')
+ return run(m[1],[m[2],'gateway','call',method,'--json','--expect-final','--timeout',String(timeout),'--params',encoded],{windowsHide:true,timeout:timeout+5000,signal,maxBuffer:8388608,env:{...process.env,ELECTRON_RUN_AS_NODE:'1',OPENCLAW_STATE_DIR:root,OPENCLAW_CONFIG_PATH:file,OPENCLAW_BUNDLED_SKILLS_DIR:join(root,'bundled-skills')}})
 }
 async function ask(agent,message,signal,choice){
  const c=config(), a=c.agents.list.find(v=>v.id===agent)
  if(!a?.tools?.deny?.includes('*')||c.gateway.bind!=='loopback'||!a.model.primary.startsWith('easyclaw/'))throw Error('Agent configuration unavailable')
- const m=fs.readFileSync(join(root,'easyclaw.cmd'),'utf8').match(/"([^"]+easyclaw\.exe)"\s+"([^"]+openclaw\.mjs)"/i)
- if(!m)throw Error('EasyClaw CLI unavailable')
  const params={
   sessionKey:'agent:'+agent+':explicit:'+randomUUID(),
   idempotencyKey:randomUUID(),message,
   ...(choice?{model:'easyclaw/'+choice.id,thinking:choice.thinking||choice.defaultLevel}:{})
  }
- const encoded=JSON.stringify(params)
- if(encoded.length+(encoded.match(/["\\]/g)?.length||0)>30000)throw Error('Command line too long')
- const {stdout}=await run(m[1],[m[2],'gateway','call','agent','--json','--expect-final','--timeout','185000','--params',encoded],{windowsHide:true,timeout:195000,signal,maxBuffer:8388608,env:{...process.env,ELECTRON_RUN_AS_NODE:'1',OPENCLAW_STATE_DIR:root,OPENCLAW_CONFIG_PATH:file,OPENCLAW_BUNDLED_SKILLS_DIR:join(root,'bundled-skills')}})
+ const {stdout}=await gateway('agent',params,signal)
  const data=JSON.parse(stdout.slice(stdout.search(/\{\s*"runId"/)))
  const result=data.result
  if(data.status!=='ok'||result?.meta?.error||result?.payloads?.some(p=>p.isError))throw Error(JSON.stringify(data))
@@ -102,8 +141,9 @@ async function handle(input,init,invoke){
  }catch{return error(502,'EasyClaw local request failed. Check desktop gateway and agent configuration.')}
 }
 export const EasyClawPlugin=async()=>({
- config:async cfg=>{cfg.provider??={};cfg.provider[provider]={name:'EasyClaw Local',npm:'@ai-sdk/openai-compatible',api:base,models:models()}},
- auth:{provider,methods:[{type:'api',label:'Local CLI (enter local)'}],async loader(getAuth){
+ config:async cfg=>{if(!fs.existsSync(file))return;cfg.provider??={};cfg.provider[provider]={name:'EasyClaw Local',npm:'@ai-sdk/openai-compatible',api:base,models:models()}},
+ provider:{id:provider,models:refreshModels},
+ auth:{provider,usage,methods:[{type:'api',label:'Local CLI (enter local)'}],async loader(getAuth){
  if((await getAuth())?.type!=='api')return {}
  return {baseURL:base,fetch:(input,init)=>handle(input,init)}
  }}

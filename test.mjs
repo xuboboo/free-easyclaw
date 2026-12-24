@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 const source=fs.readFileSync(new URL('./index.mjs',import.meta.url),'utf8')
-const {handle,cooldown,refreshModels,quotaSummary}=await import('data:text/javascript;base64,'+Buffer.from(source.replace('config().models.providers.easyclaw.models',JSON.stringify([{id:'demo',thinkingLevels:['off','high'],thinkingDefault:'high'}]))+'\nexport {handle,cooldown,refreshModels,quotaSummary}').toString('base64'))
+const {handle,cooldown,refreshModels,quotaSummary}=await import('data:text/javascript;base64,'+Buffer.from(source.replace('config().models.providers.easyclaw.models',JSON.stringify([{id:'demo',thinkingLevels:['off','high'],thinkingDefault:'high',contextWindow:262144,maxTokens:32768}]))+'\nexport {handle,cooldown,refreshModels,quotaSummary}').toString('base64'))
 const request=(fn,stream=false)=>handle('',{body:JSON.stringify({messages:[{role:'user',content:'hello'}],stream})},fn)
 let calls=[]
 const mock=id=>{calls.push(id); if(id==='magpie-local')throw Error('quota exceeded');return 'ok'}
@@ -33,6 +33,8 @@ assert.equal(attempts,1)
 const list=await refreshModels({models:{}})
 assert.deepEqual(Object.keys(list),['auto','demo'])
 assert.deepEqual(Object.keys(list.demo.variants),['none','high'])
+ assert.deepEqual(list.demo.limit,{context:262144,output:32768})
+ assert.deepEqual(list.auto.limit,{context:262144,output:32768})
 const summary=quotaSummary({providers:[{provider:'easyclaw',plan:'Pro',windows:[{label:'daily',usedPercent:32}]}]})
 assert.deepEqual(summary,{plan:'Pro',windows:[{name:'daily',used:32}]})
 const ide=(extra,fn)=>handle('',{body:JSON.stringify({
@@ -51,4 +53,7 @@ assert.equal(await content(await ide({messages:[{role:'system',content:large},{r
  (_,prompt)=>prompt.includes(large)&&prompt.includes('question')?'ok':'bad')),'ok')
 assert.equal(await content(await ide({messages:[{role:'user',content:'中'.repeat(350000)}]},
  (_,prompt)=>Buffer.byteLength(prompt,'utf8')>1000000?'ok':'bad')),'ok')
-console.log('PASS')
+const native=await request(()=>{throw Error('HTTP 413: EasyClaw native limit')})
+ assert.equal(native.status,413)
+ assert.match((await native.json()).error.message,/EasyClaw native limit/)
+ console.log('PASS')

@@ -17,18 +17,21 @@ function catalog(){
  for(const m of config().models.providers.easyclaw.models){
   if(!/^[a-z0-9._-]+$/i.test(m.id))continue
   const options=levels.filter(level=>m.thinkingLevels?.includes(level))
-  entries.set(m.id,{id:m.id,options,defaultLevel:m.thinkingDefault})
-  for(const thinking of options)entries.set(m.id+'--'+thinking,{id:m.id,options,thinking})
+  const limit={context:m.contextWindow,output:m.maxTokens}
+  entries.set(m.id,{id:m.id,options,defaultLevel:m.thinkingDefault,limit})
+  for(const thinking of options)entries.set(m.id+'--'+thinking,{id:m.id,options,thinking,limit})
  }
  return entries
 }
 function models(){
- const common={tool_call:false,limit:{context:14000,output:4096}}
+ const all=[...catalog().values()].filter(m=>!m.thinking)
+ const max=(key,fallback)=>all.length?Math.max(...all.map(m=>m.limit[key]||0)):fallback
+ const common={tool_call:false,limit:{context:max('context',1048576),output:max('output',50000)}}
  const out={auto:{...common,name:'EasyClaw Auto'}}
  for(const [key,m] of catalog()){
   if(m.thinking)continue
   const variants=Object.fromEntries(m.options.filter(v=>v!=='adaptive').map(v=>[v==='off'?'none':v,{}]))
-  out[key]={...common,name:m.id,reasoning:m.options.length>0,variants}
+  out[key]={...common,name:m.id,reasoning:m.options.length>0,variants,limit:{context:m.limit.context||common.limit.context,output:m.limit.output||common.limit.output}}
  }
  return out
 }
@@ -73,7 +76,7 @@ async function gateway(method,params,signal,timeout=185000){
  if(!m)throw Error('EasyClaw CLI unavailable')
  const encoded=JSON.stringify(params)
  const args=['gateway','call',method,'--json','--expect-final','--timeout',String(timeout),'--params']
- const opts={windowsHide:true,timeout:timeout+5000,signal,maxBuffer:8388608,env:{...process.env,ELECTRON_RUN_AS_NODE:'1',OPENCLAW_STATE_DIR:root,OPENCLAW_CONFIG_PATH:file,OPENCLAW_BUNDLED_SKILLS_DIR:join(root,'bundled-skills')}}
+ const opts={windowsHide:true,timeout:timeout+5000,signal,maxBuffer:Infinity,env:{...process.env,ELECTRON_RUN_AS_NODE:'1',OPENCLAW_STATE_DIR:root,OPENCLAW_CONFIG_PATH:file,OPENCLAW_BUNDLED_SKILLS_DIR:join(root,'bundled-skills')}}
  if(encoded.length+(encoded.match(/["\\]/g)?.length||0)<=30000)return run(m[1],[m[2],...args,encoded],opts)
  // Pass long JSON as data on stdin, never as JavaScript or shell input.
  opts.env.OPENCLAW_NO_RESPAWN='1'
@@ -92,7 +95,9 @@ async function ask(agent,message,signal,choice){
   ...(choice?{model:'easyclaw/'+choice.id,thinking:choice.thinking||choice.defaultLevel}:{})
  }
  const {stdout}=await gateway('agent',params,signal)
- const data=JSON.parse(stdout.slice(stdout.search(/\{\s*"runId"/)))
+ const at=stdout.search(/\{\s*"runId"/)
+ if(at<0)throw Error(stdout.trim().slice(0,2000)||'EasyClaw gateway returned no result')
+ const data=JSON.parse(stdout.slice(at))
  const result=data.result
  if(data.status!=='ok'||result?.meta?.error||result?.payloads?.some(p=>p.isError))throw Error(JSON.stringify(data))
  if(choice&&result.meta?.agentMeta?.model!==choice.id)throw Error('Gateway returned a different model')
@@ -156,7 +161,10 @@ async function handle(input,init,invoke){
    }
   }
   return answer===null?error(429,'EasyClaw model pool exhausted'):reply(answer,b.stream,model)
- }catch{return error(502,'EasyClaw local request failed. Check desktop gateway and agent configuration.')}
+ }catch(e){
+  const detail=(e?.stderr||e?.message||'').split('Command failed:')[0].trim().slice(0,2000)
+  return error(/HTTP\s+413|request_too_large|Payload Too Large/i.test(detail)?413:502,detail||'EasyClaw local request failed. Check desktop gateway and agent configuration.')
+ }
 }
 export const EasyClawPlugin=async()=>({
  config:async cfg=>{if(!fs.existsSync(file))return;cfg.provider??={};cfg.provider[provider]={name:'EasyClaw Local',npm:'@ai-sdk/openai-compatible',api:base,models:models()}},

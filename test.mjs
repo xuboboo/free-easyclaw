@@ -49,5 +49,6 @@ assert.equal(await content(await ide({messages:[
 const large='context '.repeat(40000)+'end-marker'
 assert.equal(await content(await ide({messages:[{role:'system',content:large},{role:'user',content:'question'}]},
  (_,prompt)=>prompt.includes(large)&&prompt.includes('question')?'ok':'bad')),'ok')
-assert.equal((await ide({messages:[{role:'user',content:'中'.repeat(350000)}]},()=> 'bad')).status,413)
+assert.equal(await content(await ide({messages:[{role:'user',content:'中'.repeat(350000)}]},
+ (_,prompt)=>Buffer.byteLength(prompt,'utf8')>1000000?'ok':'bad')),'ok')
 console.log('PASS')
